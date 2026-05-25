@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>place.hsingh.app — Collaborative Pixel Canvas</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;overflow:hidden;background:#1a1a2e;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#e0e0e0;user-select:none;-webkit-user-select:none}
+
+  #canvas-container{position:absolute;inset:0;overflow:hidden;touch-action:none}
+  #main-canvas{image-rendering:pixelated;position:absolute;transform-origin:0 0}
+
+  /* HUD */
+  #hud{position:fixed;top:12px;left:12px;display:flex;flex-direction:column;gap:8px;z-index:100;pointer-events:none}
+  #hud>*{pointer-events:auto}
+  .hud-box{background:rgba(16,16,32,0.92);border:1px solid rgba(255,255,255,0.08);border-radius:10px;padding:10px 14px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);font-size:13px;line-height:1.4}
+  .hud-title{font-size:18px;font-weight:700;letter-spacing:-0.5px;background:linear-gradient(135deg,#667eea,#764ba2,#f093fb);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+  .hud-subtitle{font-size:11px;color:#888;margin-top:2px}
+  .hud-stat{display:flex;align-items:center;gap:6px;margin-top:4px}
+  .hud-dot{width:8px;height:8px;border-radius:50%;background:#4ade80;animation:pulse 2s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:0.4}}
+  #coords{color:#aaa;font-size:12px;font-family:'SF Mono',Monaco,Consolas,monospace}
+  #user-count{color:#4ade80;font-weight:600}
+  #mode-indicator{margin-top:6px;font-size:11px;padding:3px 8px;border-radius:4px;display:inline-block}
+  #mode-indicator.draw{background:rgba(74,222,128,0.2);color:#4ade80}
+  #mode-indicator.pan{background:rgba(102,126,234,0.2);color:#667eea}
+
+  /* Color palette */
+  #palette{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:10px 14px;background:rgba(16,16,32,0.92);border:1px solid rgba(255,255,255,0.08);border-radius:14px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);z-index:100;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 32px)}
+  .color-btn{width:32px;height:32px;border-radius:8px;border:2px solid transparent;cursor:pointer;transition:all 0.15s ease;flex-shrink:0}
+  .color-btn:hover{transform:scale(1.15);border-color:rgba(255,255,255,0.4)}
+  .color-btn.active{border-color:#fff;transform:scale(1.2);box-shadow:0 0 12px rgba(255,255,255,0.3)}
+
+  /* Brush size */
+  #brush-size{position:fixed;bottom:80px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:8px 14px;background:rgba(16,16,32,0.92);border:1px solid rgba(255,255,255,0.08);border-radius:10px;backdrop-filter:blur(12px);z-index:100;font-size:12px}
+  #brush-size input{width:100px;accent-color:#667eea}
+  #brush-label{color:#aaa;min-width:40px}
+
+  /* Minimap */
+  #minimap{position:fixed;bottom:16px;right:16px;width:150px;height:150px;background:rgba(16,16,32,0.92);border:1px solid rgba(255,255,255,0.08);border-radius:10px;overflow:hidden;z-index:100;cursor:pointer}
+  #minimap canvas{width:100%;height:100%;image-rendering:pixelated}
+  #minimap-viewport{position:absolute;border:2px solid #667eea;pointer-events:none;border-radius:1px}
+
+  /* Zoom controls */
+  #zoom-controls{position:fixed;top:12px;right:16px;display:flex;flex-direction:column;gap:4px;z-index:100}
+  .zoom-btn{width:36px;height:36px;background:rgba(16,16,32,0.92);border:1px solid rgba(255,255,255,0.08);border-radius:8px;color:#e0e0e0;font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transition:background 0.15s}
+  .zoom-btn:hover{background:rgba(40,40,80,0.92)}
+  .zoom-btn.active-mode{background:rgba(102,126,234,0.3);border-color:rgba(102,126,234,0.5)}
+  #zoom-level{text-align:center;font-size:11px;color:#888;font-family:'SF Mono',Monaco,Consolas,monospace}
+
+  /* Toast */
+  #toast{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(16,16,32,0.95);border:1px solid rgba(102,126,234,0.3);border-radius:12px;padding:20px 28px;z-index:200;text-align:center;opacity:0;transition:opacity 0.5s;pointer-events:none}
+  #toast.show{opacity:1}
+  #toast h2{font-size:16px;margin-bottom:6px;background:linear-gradient(135deg,#667eea,#764ba2);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+  #toast p{font-size:12px;color:#999;line-height:1.6}
+
+  /* Loading */
+  #loading{position:fixed;inset:0;background:#1a1a2e;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:300;transition:opacity 0.5s}
+  #loading.hide{opacity:0;pointer-events:none}
+  .loader{width:40px;height:40px;border:3px solid rgba(255,255,255,0.1);border-top-color:#667eea;border-radius:50%;animation:spin 0.8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  #loading p{margin-top:16px;color:#888;font-size:14px}
+
+  /* Cursor hints */
+  .cursor-draw{cursor:crosshair}
+  .cursor-pan{cursor:grab}
+  .cursor-panning{cursor:grabbing}
+
+  @media(max-width:600px){
+    .color-btn{width:28px;height:28px;border-radius:6px}
+    #minimap{width:100px;height:100px}
+    .hud-box{padding:8px 10px;font-size:12px}
+    .hud-title{font-size:15px}
+  }
+</style>
+</head>
+<body>
+
+<div id="loading"><div class="loader"></div><p>Connecting to canvas...</p></div>
+
+<div id="canvas-container" class="cursor-draw">
+  <canvas id="main-canvas" width="1000" height="1000"></canvas>
+</div>
+
+<div id="hud">
+  <div class="hud-box">
+    <div class="hud-title">place.hsingh.app</div>
+    <div class="hud-subtitle">collaborative pixel canvas</div>
+    <div class="hud-stat"><div class="hud-dot"></div><span id="user-count">0</span> online</div>
+    <div id="coords">(0, 0)</div>
+    <div id="mode-indicator" class="draw">DRAW</div>
+  </div>
+</div>
+
+<div id="zoom-controls">
+  <button class="zoom-btn" id="zoom-in">+</button>
+  <div id="zoom-level">4x</div>
+  <button class="zoom-btn" id="zoom-out">&minus;</button>
+  <button class="zoom-btn" id="zoom-fit" style="font-size:13px;margin-top:4px" title="Fit canvas">&#8862;</button>
+  <button class="zoom-btn" id="pan-toggle" style="font-size:14px;margin-top:8px" title="Hold Space or click to toggle pan mode">&#9995;</button>
+</div>
+
+<div id="brush-size">
+  <span style="color:#667eea">Brush:</span>
+  <input type="range" id="brush-range" min="1" max="10" value="1">
+  <span id="brush-label">1px</span>
+</div>
+
+<div id="palette"></div>
+
+<div id="minimap"><canvas id="minimap-canvas" width="1000" height="1000"></canvas><div id="minimap-viewport"></div></div>
+
+<div id="toast"><h2>Welcome!</h2><p>Left click &amp; drag to draw<br>Hold Space + drag to pan<br>Scroll to zoom &bull; Pick colors below</p></div>
+
+<script>
+(function() {
+'use strict';
+
+const CW = 1000, CH = 1000;
+
+// --- Colors ---
+const COLORS = [
+  '#FF4500','#FFA800','#FFD635','#00A368','#7EED56','#2450A4','#3690EA','#51E9F4',
+  '#811E9F','#B44AC0','#FF99AA','#9C6926','#000000','#515252','#898D90','#D4D7D9','#FFFFFF',
+  '#BE0039','#FF6250','#00756F','#009EAA','#493AC1','#6A5CFF','#DE107F','#FF3881',
+];
+
+// --- State ---
+let zoom = 4;
+let panX = 0, panY = 0;
+let selectedColor = COLORS[0];
+let canvasData = null;
+let wsConnected = false;
+let brushSize = 1;
+let panMode = false; // true = pan, false = draw
+let spaceHeld = false;
+
+// --- DOM ---
+const container = document.getElementById('canvas-container');
+const mainCanvas = document.getElementById('main-canvas');
+const ctx = mainCanvas.getContext('2d', { willReadFrequently: true });
+const minimapCanvas = document.getElementById('minimap-canvas');
+const minimapCtx = minimapCanvas.getContext('2d');
+const loadingEl = document.getElementById('loading');
+const coordsEl = document.getElementById('coords');
+const userCountEl = document.getElementById('user-count');
+const paletteEl = document.getElementById('palette');
+const toastEl = document.getElementById('toast');
+const zoomLevelEl = document.getElementById('zoom-level');
+const minimapViewport = document.getElementById('minimap-viewport');
+const modeIndicator = document.getElementById('mode-indicator');
+const panToggle = document.getElementById('pan-toggle');
+const brushRange = document.getElementById('brush-range');
+const brushLabel = document.getElementById('brush-label');
+
+// --- Brush size ---
+brushRange.addEventListener('input', () => {
+  brushSize = parseInt(brushRange.value);
+  brushLabel.textContent = brushSize + 'px';
+});
+
+// --- Pan mode toggle ---
+function updateMode() {
+  const isPan = panMode || spaceHeld;
+  if (isPan) {
+    container.className = 'cursor-pan';
+    modeIndicator.className = 'pan';
+    modeIndicator.textContent = 'PAN (space)';
+    panToggle.classList.add('active-mode');
+  } else {
+    container.className = 'cursor-draw';
+    modeIndicator.className = 'draw';
+    modeIndicator.textContent = 'DRAW';
+    panToggle.classList.remove('active-mode');
+  }
+}
+
+panToggle.addEventListener('click', () => {
+  panMode = !panMode;
+  updateMode();
+});
+
+// Space bar for temporary pan
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && !e.repeat) {
+    e.preventDefault();
+    spaceHeld = true;
+    updateMode();
+  }
+  if (e.key === '+' || e.key === '=') document.getElementById('zoom-in').click();
+  if (e.key === '-') document.getElementById('zoom-out').click();
+  if (e.key === '0') document.getElementById('zoom-fit').click();
+  // Number keys 1-9 for brush size
+  if (e.key >= '1' && e.key <= '9') {
+    brushSize = parseInt(e.key);
+    brushRange.value = brushSize;
+    brushLabel.textContent = brushSize + 'px';
+  }
+});
+
+document.addEventListener('keyup', (e) => {
+  if (e.code === 'Space') {
+    spaceHeld = false;
+    updateMode();
+  }
+});
+
+// --- Palette ---
+COLORS.forEach(c => {
+  const btn = document.createElement('div');
+  btn.className = 'color-btn' + (c === selectedColor ? ' active' : '');
+  btn.style.background = c;
+  if (c === '#FFFFFF') btn.style.border = '2px solid #555';
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    selectedColor = c;
+  });
+  paletteEl.appendChild(btn);
+});
+
+// --- Canvas rendering ---
+let imageData;
+
+function initCanvas(data) {
+  canvasData = data;
+  imageData = ctx.createImageData(CW, CH);
+  for (let i = 0; i < CW * CH; i++) {
+    imageData.data[i * 4] = data[i * 3];
+    imageData.data[i * 4 + 1] = data[i * 3 + 1];
+    imageData.data[i * 4 + 2] = data[i * 3 + 2];
+    imageData.data[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(imageData, 0, 0);
+  updateMinimap();
+}
+
+function setPixel(x, y, r, g, b) {
+  if (!canvasData || x < 0 || x >= CW || y < 0 || y >= CH) return;
+  const ci = (y * CW + x) * 3;
+  canvasData[ci] = r;
+  canvasData[ci + 1] = g;
+  canvasData[ci + 2] = b;
+  const ii = (y * CW + x) * 4;
+  imageData.data[ii] = r;
+  imageData.data[ii + 1] = g;
+  imageData.data[ii + 2] = b;
+}
+
+let renderQueued = false;
+function queueRender() {
+  if (!renderQueued) {
+    renderQueued = true;
+    requestAnimationFrame(() => {
+      ctx.putImageData(imageData, 0, 0);
+      renderQueued = false;
+    });
+  }
+}
+
+let minimapDirty = true;
+function updateMinimap() {
+  minimapCtx.putImageData(imageData, 0, 0);
+  minimapDirty = false;
+}
+setInterval(() => { if (minimapDirty) updateMinimap(); }, 2000);
+
+// --- Viewport reporting (throttled) ---
+let viewportTimer = null;
+function sendViewport() {
+  if (!wsConnected || !ws || ws.readyState !== 1) return;
+  const vx = Math.max(0, Math.floor(-panX / zoom));
+  const vy = Math.max(0, Math.floor(-panY / zoom));
+  const vw = Math.min(CW, Math.ceil(container.clientWidth / zoom));
+  const vh = Math.min(CH, Math.ceil(container.clientHeight / zoom));
+  const buf = new ArrayBuffer(9);
+  const view = new DataView(buf);
+  const arr = new Uint8Array(buf);
+  arr[0] = 6;
+  view.setUint16(1, vx);
+  view.setUint16(3, vy);
+  view.setUint16(5, vw);
+  view.setUint16(7, vh);
+  ws.send(buf);
+}
+function scheduleViewportUpdate() {
+  if (viewportTimer) return;
+  viewportTimer = setTimeout(() => { viewportTimer = null; sendViewport(); }, 200);
+}
+
+// --- Transform ---
+function applyTransform() {
+  mainCanvas.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
+  zoomLevelEl.textContent = (Math.round(zoom * 10) / 10) + 'x';
+  updateMinimapViewport();
+  scheduleViewportUpdate();
+}
+
+function updateMinimapViewport() {
+  const mmW = 150, mmH = 150;
+  const vw = container.clientWidth / zoom / CW * mmW;
+  const vh = container.clientHeight / zoom / CH * mmH;
+  const vx = -panX / zoom / CW * mmW;
+  const vy = -panY / zoom / CH * mmH;
+  minimapViewport.style.left = Math.max(0, vx) + 'px';
+  minimapViewport.style.top = Math.max(0, vy) + 'px';
+  minimapViewport.style.width = Math.min(mmW, vw) + 'px';
+  minimapViewport.style.height = Math.min(mmH, vh) + 'px';
+}
+
+function centerCanvas() {
+  panX = (container.clientWidth - CW * zoom) / 2;
+  panY = (container.clientHeight - CH * zoom) / 2;
+  applyTransform();
+}
+
+// --- Drawing ---
+function screenToCanvas(sx, sy) {
+  return {
+    x: Math.floor((sx - panX) / zoom),
+    y: Math.floor((sy - panY) / zoom)
+  };
+}
+
+function parseColor(hex) {
+  const h = hex.replace('#', '');
+  return [parseInt(h.substr(0,2),16), parseInt(h.substr(2,2),16), parseInt(h.substr(4,2),16)];
+}
+
+// Draw a filled circle of pixels (brush)
+function drawBrush(cx, cy) {
+  if (!wsConnected || !canvasData) return;
+  const [r, g, b] = parseColor(selectedColor);
+  const rad = Math.floor(brushSize / 2);
+  for (let dy = -rad; dy <= rad; dy++) {
+    for (let dx = -rad; dx <= rad; dx++) {
+      if (brushSize > 1 && dx*dx + dy*dy > rad*rad) continue;
+      const px = cx + dx, py = cy + dy;
+      if (px < 0 || px >= CW || py < 0 || py >= CH) continue;
+      setPixel(px, py, r, g, b);
+      sendPixel(px, py, r, g, b);
+    }
+  }
+  queueRender();
+  minimapDirty = true;
+}
+
+// Bresenham line for smooth drawing between points
+function drawLine(x0, y0, x1, y1) {
+  const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+  const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy;
+  while (true) {
+    drawBrush(x0, y0);
+    if (x0 === x1 && y0 === y1) break;
+    const e2 = 2 * err;
+    if (e2 > -dy) { err -= dy; x0 += sx; }
+    if (e2 < dx) { err += dx; y0 += sy; }
+  }
+}
+
+// --- Pixel send buffer (batch sends) ---
+let sendQueue = [];
+let sendTimer = null;
+
+function sendPixel(x, y, r, g, b) {
+  sendQueue.push(x, y, r, g, b);
+  if (!sendTimer) {
+    sendTimer = setTimeout(flushPixels, 16); // ~60fps send rate
+  }
+}
+
+function flushPixels() {
+  sendTimer = null;
+  if (!ws || ws.readyState !== 1 || sendQueue.length === 0) return;
+  // Send as batch: 1 byte type(5) + 2 bytes count + 7 bytes per pixel
+  const count = sendQueue.length / 5;
+  const buf = new ArrayBuffer(1 + 2 + count * 7);
+  const view = new DataView(buf);
+  const arr = new Uint8Array(buf);
+  arr[0] = 5; // batch draw message
+  view.setUint16(1, count);
+  for (let i = 0; i < count; i++) {
+    const si = i * 5;
+    const off = 3 + i * 7;
+    view.setUint16(off, sendQueue[si]);     // x
+    view.setUint16(off + 2, sendQueue[si+1]); // y
+    arr[off + 4] = sendQueue[si+2]; // r
+    arr[off + 5] = sendQueue[si+3]; // g
+    arr[off + 6] = sendQueue[si+4]; // b
+  }
+  ws.send(buf);
+  sendQueue = [];
+}
+
+// --- Pointer handling ---
+let isDrawing = false;
+let isPanningNow = false;
+let lastDrawX = -1, lastDrawY = -1;
+let panStartX, panStartY, panStartPX, panStartPY;
+
+function isInPanMode() {
+  return panMode || spaceHeld;
+}
+
+container.addEventListener('pointerdown', (e) => {
+  // Right-click or middle-click always pans
+  if (e.button === 1 || e.button === 2 || isInPanMode()) {
+    isPanningNow = true;
+    panStartX = e.clientX;
+    panStartY = e.clientY;
+    panStartPX = panX;
+    panStartPY = panY;
+    container.classList.add('cursor-panning');
+    container.setPointerCapture(e.pointerId);
+    return;
+  }
+
+  // Left click = draw
+  isDrawing = true;
+  container.setPointerCapture(e.pointerId);
+  const { x, y } = screenToCanvas(e.clientX, e.clientY);
+  lastDrawX = x;
+  lastDrawY = y;
+  drawBrush(x, y);
+});
+
+container.addEventListener('pointermove', (e) => {
+  const { x, y } = screenToCanvas(e.clientX, e.clientY);
+  if (x >= 0 && x < CW && y >= 0 && y < CH) {
+    coordsEl.textContent = `(${x}, ${y})`;
+  }
+
+  if (isPanningNow) {
+    panX = panStartPX + (e.clientX - panStartX);
+    panY = panStartPY + (e.clientY - panStartY);
+    applyTransform();
+    return;
+  }
+
+  if (isDrawing) {
+    if (lastDrawX >= 0 && (x !== lastDrawX || y !== lastDrawY)) {
+      drawLine(lastDrawX, lastDrawY, x, y);
+    }
+    lastDrawX = x;
+    lastDrawY = y;
+  }
+});
+
+container.addEventListener('pointerup', (e) => {
+  if (isPanningNow) {
+    isPanningNow = false;
+    container.classList.remove('cursor-panning');
+  }
+  if (isDrawing) {
+    isDrawing = false;
+    flushPixels(); // send any remaining
+    lastDrawX = -1;
+    lastDrawY = -1;
+  }
+});
+
+container.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// Zoom with scroll
+container.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const oldZoom = zoom;
+  if (e.deltaY < 0) zoom = Math.min(80, zoom * 1.2);
+  else zoom = Math.max(0.3, zoom / 1.2);
+
+  const rect = container.getBoundingClientRect();
+  const cx = e.clientX - rect.left;
+  const cy = e.clientY - rect.top;
+  panX = cx - (cx - panX) * (zoom / oldZoom);
+  panY = cy - (cy - panY) * (zoom / oldZoom);
+  applyTransform();
+}, { passive: false });
+
+// Zoom buttons
+document.getElementById('zoom-in').addEventListener('click', () => {
+  const oldZoom = zoom;
+  zoom = Math.min(80, zoom * 1.5);
+  const cx = container.clientWidth / 2, cy = container.clientHeight / 2;
+  panX = cx - (cx - panX) * (zoom / oldZoom);
+  panY = cy - (cy - panY) * (zoom / oldZoom);
+  applyTransform();
+});
+document.getElementById('zoom-out').addEventListener('click', () => {
+  const oldZoom = zoom;
+  zoom = Math.max(0.3, zoom / 1.5);
+  const cx = container.clientWidth / 2, cy = container.clientHeight / 2;
+  panX = cx - (cx - panX) * (zoom / oldZoom);
+  panY = cy - (cy - panY) * (zoom / oldZoom);
+  applyTransform();
+});
+document.getElementById('zoom-fit').addEventListener('click', () => {
+  zoom = Math.min(container.clientWidth / CW, container.clientHeight / CH) * 0.9;
+  centerCanvas();
+});
+
+// Minimap click to navigate
+document.getElementById('minimap').addEventListener('click', (e) => {
+  const rect = e.currentTarget.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) / rect.width;
+  const my = (e.clientY - rect.top) / rect.height;
+  panX = container.clientWidth / 2 - mx * CW * zoom;
+  panY = container.clientHeight / 2 - my * CH * zoom;
+  applyTransform();
+});
+
+// --- WebSocket ---
+let ws;
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(proto + '//' + location.host + '/ws');
+  ws.binaryType = 'arraybuffer';
+
+  ws.onopen = () => { wsConnected = true; sendViewport(); };
+
+  ws.onmessage = (e) => {
+    const data = new Uint8Array(e.data);
+    const type = data[0];
+
+    if (type === 1) {
+      // Canvas state (gzipped)
+      const view = new DataView(e.data);
+      const compLen = view.getUint32(1);
+      const compressed = data.slice(5, 5 + compLen);
+      const ds = new DecompressionStream('gzip');
+      const writer = ds.writable.getWriter();
+      const reader = ds.readable.getReader();
+      writer.write(compressed);
+      writer.close();
+      const chunks = [];
+      (async function() {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+        }
+        const total = chunks.reduce((s, c) => s + c.length, 0);
+        const result = new Uint8Array(total);
+        let off = 0;
+        for (const c of chunks) { result.set(c, off); off += c.length; }
+        initCanvas(result);
+        loadingEl.classList.add('hide');
+        centerCanvas();
+        toastEl.classList.add('show');
+        setTimeout(() => toastEl.classList.remove('show'), 4000);
+      })();
+    } else if (type === 2) {
+      // Batch pixel updates from other users
+      const view = new DataView(e.data);
+      const count = view.getUint16(1);
+      for (let i = 0; i < count; i++) {
+        const off = 3 + i * 7;
+        setPixel(view.getUint16(off), view.getUint16(off+2), data[off+4], data[off+5], data[off+6]);
+      }
+      queueRender();
+      minimapDirty = true;
+    } else if (type === 3) {
+      // User count
+      const view = new DataView(e.data);
+      userCountEl.textContent = view.getUint32(1);
+    }
+  };
+
+  ws.onclose = () => {
+    wsConnected = false;
+    setTimeout(connect, 2000);
+  };
+  ws.onerror = () => {};
+}
+
+connect();
+window.addEventListener('resize', () => { updateMinimapViewport(); scheduleViewportUpdate(); });
+
+})();
+</script>
+</body>
+</html>
